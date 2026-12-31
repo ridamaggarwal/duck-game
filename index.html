@@ -73,6 +73,7 @@
   #call {
     position: fixed;
     inset: 2.5vh 0 auto;
+    display: flex; justify-content: center; align-items: center; gap: .4em;
     text-align: center;
     font-size: clamp(2rem, 8vh, 6rem);
     font-weight: 700;
@@ -83,7 +84,29 @@
     pointer-events: none;
   }
   #call-small { font-size: .56em; font-weight: 600; margin-top: .2em; }
-  #practice, #sound, #party {
+  /* Your next move. It stays above the end of the road, so it never hides anything. */
+  #sign {
+    --color: var(--smash); --glyph: var(--color); --plate: rgb(10 10 32 / .88);
+    position: relative; flex: none; display: grid; justify-items: center; align-content: start;
+    width: 18.5vh; height: 17vh; margin-top: -1.2vh; padding-top: 1vh; overflow: hidden;
+    color: var(--glyph); background: var(--plate); border: .7vh solid var(--color); border-radius: 2.6vh;
+    -webkit-text-stroke: 0; text-shadow: none;
+  }
+  #sign[data-color="take"] { --color: #2fd35c; }
+  #sign[data-color="danger"] { --color: #ff4438; }
+  #sign[data-color="safe"] { --color: var(--safe); }
+  #sign.now { --plate: var(--color); --glyph: #fff; animation: now .18s ease-out; }
+  #sign.now[data-color="smash"], #sign.now[data-color="take"] { --glyph: var(--wall); }
+  @keyframes now { from { transform: scale(1.16); } }
+  #sign-icon { height: 8.8vh; fill: currentColor; }
+  #sign-icon.flip { transform: scaleX(-1); }
+  #sign-icon .thumb { stroke: var(--plate); stroke-width: 5; }
+  #sign-word { font-size: 4.6vh; line-height: 1; white-space: nowrap; }
+  #sign-bar { position: absolute; inset: auto 0 0; height: 1.5vh; background: var(--color); transform: scaleX(var(--left, 0)); }
+  /* Words next to the sign have to fit between the score and the lives. */
+  #sign:not([hidden]) + #call-text { font-size: .66em; text-align: left; }
+  #call-big, #call-small { -webkit-text-stroke-width: .16em; }
+  #practice, #sound, #full, #party {
     position: fixed;
     right: 1rem;
     bottom: 2.4vh;
@@ -93,9 +116,10 @@
     background: rgb(10 10 32 / .78);
   }
   #party, #practice { position: static; font-size: clamp(1.1rem, 3.1vh, 2rem); background: rgb(255 255 255 / .2); }
-  #sound:hover { background: rgb(40 40 84 / .9); }
+  #full { bottom: 9vh; }
+  #sound:hover, #full:hover { background: rgb(40 40 84 / .9); }
   #practice:hover, #party:hover, #picker button:hover { background: rgb(255 255 255 / .32); }
-  #call.pop { animation: pop .25s ease-out; }
+  #call-text.pop { animation: pop .25s ease-out; }
   @keyframes pop { from { transform: scale(1.5); opacity: 0; } }
   #speed { position: fixed; left: 1rem; bottom: 1.8vh; font-size: .9rem; opacity: .65; }
   body[data-mode="error"] #panel { inset: 0; align-content: center; }
@@ -163,6 +187,8 @@
     body[data-mode="podium"] h1 { font-size: clamp(2.4rem, 9vh, 6rem); font-weight: 700; }
   }
   @media (max-aspect-ratio: 6/5) { 
+    #call { flex-direction: column; }
+    #sign:not([hidden]) + #call-text { text-align: center; }
     #caption { display: none; }
     #photos:not([hidden]) { position: static; grid-auto-flow: column; }
     #photos canvas { width: min(24vw, 11vh); }
@@ -172,7 +198,7 @@
     #panel { bottom: 19vh; }
     body[data-mode="podium"] #panel { bottom: 2.5vh; gap: 1vh; }
   }
-  @media (prefers-reduced-motion: reduce) { #call.pop, #photos figure { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { #call-text.pop, #sign.now, #photos figure { animation: none; } }
 </style>
 </head>
 <body>
@@ -196,8 +222,12 @@
 </main>
 <div id="caption" aria-hidden="true"></div>
 <div id="picker"><button id="pick-back" type="button">◀</button><span id="pick-name" aria-live="polite"></span><button id="pick-next" type="button">▶</button><div id="pick-hint"></div></div>
-<div id="call" aria-live="assertive"><div id="call-big"></div><div id="call-small"></div></div>
+<div id="call">
+  <div id="sign" aria-hidden="true" hidden><svg id="sign-icon" viewBox="0 0 100 100"></svg><span id="sign-word"></span><i id="sign-bar"></i></div>
+  <div id="call-text" aria-live="assertive"><div id="call-big"></div><div id="call-small"></div></div>
+</div>
 <div id="pause" role="status" hidden><div id="pause-big"></div><div id="pause-small"></div></div>
+<button id="full" type="button" hidden>Full screen</button>
 <button id="sound" type="button" title="Press M to switch the sound on or off">Sound on</button>
 <div id="hold"></div>
 <div id="speed"></div>

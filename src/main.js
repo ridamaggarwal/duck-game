@@ -13,6 +13,7 @@ import { createPhotos } from './photos.js';
 import { createPose, standIn } from './pose.js';
 import { createRenderer as createFlatRenderer } from './render.js';
 import { createRenderer } from './render3d.js';
+import { ICONS, createSign } from './sign.js';
 import { conduct, play, setMuted, unlockSound } from './sound.js';
 
 const HOLD_TO_START = 0.8;
@@ -36,10 +37,11 @@ const CHARACTER_KEY = 'duck-character';
 const $ = (id) => document.getElementById(id);
 const ui = {
   panel: $('panel'), heading: $('heading'), message: $('message'), button: $('button'),
-  practice: $('practice'), hold: $('hold'), call: $('call'), callBig: $('call-big'),
+  practice: $('practice'), hold: $('hold'), call: $('call'), callText: $('call-text'), callBig: $('call-big'),
   callSmall: $('call-small'), speed: $('speed'), checks: $('checks'), best: $('best'),
   caption: $('caption'), pause: $('pause'), pauseBig: $('pause-big'), pauseSmall: $('pause-small'),
-  sound: $('sound'), party: $('party'), board: $('board'), photos: $('photos'),
+  sign: $('sign'), signIcon: $('sign-icon'), signWord: $('sign-word'),
+  full: $('full'), sound: $('sound'), party: $('party'), board: $('board'), photos: $('photos'),
   picker: $('picker'), pickName: $('pick-name'), pickHint: $('pick-hint'), pickBack: $('pick-back'), pickNext: $('pick-next'),
 };
 const renderer = makeRenderer();
@@ -90,10 +92,6 @@ const LESSONS = {
   bar: ['Duck under the bar', 'Get your head under the red line'],
   block: ['Change lane', 'Step to the lane without a roadblock'],
 };
-// Named the first times you meet each one in a run.
-const FIRST_SIGHT = {
-  junk: 'Smash it!', good: 'Take it!', gold: 'Take it!', pit: 'Jump!', bar: 'Duck!', block: 'Change lane!', cow: 'Go around the cow!', power: 'Take the power-up!',
-};
 const POWER_TEXT = {
   magnet: ['Magnet!', 'Healthy food comes to you'],
   shield: ['Shield!', 'It takes your next hit'],
@@ -116,7 +114,8 @@ const armPicker = createArmPicker();
 let game = null;
 let pose = createPose();
 let moves = null; // turns your movement into lanes, jumps and ducks
-let named = new Set(); // things already announced
+let warned = new Set(); // pits you've been beeped about
+let nextMove = createSign();
 let before = null; // how you were moving a moment ago
 let foodRow = 0; // pieces of healthy food in a row
 let muted = read(MUTED_KEY) === 'yes';
@@ -175,6 +174,7 @@ function enter(next) {
   ui.hold.style.setProperty('--held', 0);
   ui.checks.hidden = next !== 'ready';
   ui.pause.hidden = true;
+  ui.sign.hidden = true;
   const best = Number(read(BEST_KEY)) || 0;
   setText(ui.best, best ? `Your best score is ${best}` : '');
   ui.best.hidden = !best || Boolean(party) || !(next === 'start' || next === 'ready');
@@ -308,9 +308,9 @@ function showPracticeChoice() {
 function callOut(big, small = '', seconds = Infinity) {
   setText(ui.callBig, big);
   setText(ui.callSmall, small);
-  ui.call.classList.remove('pop');
-  void ui.call.offsetWidth; // restart the animation
-  ui.call.classList.add('pop');
+  ui.callText.classList.remove('pop');
+  void ui.callText.offsetWidth; // restart the animation
+  ui.callText.classList.add('pop');
   callTimer = seconds;
 }
 
@@ -324,14 +324,32 @@ function fail(kind, error) {
   if (error) console.error(error);
   const [heading, message] = ERRORS[kind];
   game = null;
+  // The way to unblock the camera is in the address bar, which full screen hides.
+  if (kind === 'blocked' && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   enter('error');
   clearCall();
   mustReload = message.startsWith('Reload');
   show({ heading, message, button: mustReload ? 'Reload' : 'Try again' });
 }
 
+// From 2 metres away every centimetre counts. The browser only allows this
+// right after a click or a key, and the game works without it.
+async function fillScreen() {
+  if (document.fullscreenElement || !document.fullscreenEnabled) return;
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+  } catch (error) {
+    console.info('Staying in the window:', error.message);
+  }
+}
+
+function showFull() {
+  ui.full.hidden = !document.fullscreenEnabled || Boolean(document.fullscreenElement);
+}
+
 async function turnOnCamera() {
   unlockSound();
+  fillScreen();
   enter('loading');
   show({ message: 'Starting the camera. Allow it if your browser asks.' });
   prepareCharacters();
@@ -348,7 +366,8 @@ async function turnOnCamera() {
 function startGame(body) {
   moves = createMoves(body);
   game = createGame({ practice: wantPractice });
-  named = new Set();
+  warned = new Set();
+  nextMove = createSign();
   before = null;
   troubledFor = 0;
   paused = null;
@@ -592,14 +611,30 @@ function waitForReturn(problem, dt) {
   return true;
 }
 
-// Say what to do about things you haven't met much yet.
-function nameNext() {
+// A double beep just before it's time to jump.
+function warnOfPit() {
   if (game.phase !== 'run') return;
-  const next = game.things.find((t) => t.state === 'coming' && !named.has(t) && !t.follows && eta(game, t) < (t.kind === 'pit' ? 0.75 : 1.5));
-  if (!next || eta(game, next) < 0) return;
-  named.add(next);
-  if (next.kind === 'pit') play('warn'); // the moment to jump
-  if (next.isNew) callOut(FIRST_SIGHT[next.family], '', 1.2);
+  const pit = game.things.find((t) => t.kind === 'pit' && t.state === 'coming' && !warned.has(t) && eta(game, t) < 0.75);
+  if (!pit || eta(game, pit) < 0) return;
+  warned.add(pit);
+  play('warn');
+}
+
+// The big sign with your next move. It's hidden with the words during a pause.
+let signed = '';
+function showSign(move) {
+  ui.sign.hidden = !move;
+  if (!move) return;
+  const { icon, word, color, flip = false, left, now } = move;
+  ui.sign.style.setProperty('--left', left);
+  const looks = [icon, word, color, flip, now].join();
+  if (looks === signed) return;
+  signed = looks;
+  ui.signIcon.innerHTML = ICONS[icon];
+  ui.signIcon.classList.toggle('flip', flip);
+  setText(ui.signWord, word);
+  ui.sign.dataset.color = color;
+  ui.sign.classList.toggle('now', now);
 }
 
 // Every move you make has its own sound, and some make a good photo.
@@ -666,7 +701,8 @@ function playFrame(player, problem, dt) {
     REACTIONS[event.type](event);
   }
   if (mode !== 'play') return;
-  nameNext();
+  warnOfPit();
+  showSign(nextMove(game, player));
   const best = party && toBeat(party);
   if (best && !tookLead && game.score > best.result.score) {
     tookLead = true;
@@ -773,12 +809,18 @@ ui.sound.addEventListener('click', () => {
   toggleSound();
   ui.sound.blur(); // so a later key press doesn't press it again
 });
+ui.full.addEventListener('click', () => {
+  ui.full.blur();
+  fillScreen();
+});
+document.addEventListener('fullscreenchange', showFull);
 document.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowLeft') pick(-1);
   if (event.key === 'ArrowRight') pick(1);
   if (event.key.toLowerCase() === 'm' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) toggleSound();
 });
 showMuted();
+showFull();
 enter('start');
 show({
   message: 'Your body is the controller. Smash what’s yellow, take what’s green, avoid what’s red.',

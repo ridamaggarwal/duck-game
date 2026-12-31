@@ -5,7 +5,7 @@ import {
 import { characterOf } from './characters.js';
 import { createHud } from './hud.js';
 import {
-  BAR_HEIGHT, COLOR, CRUMBS, buildBits, buildMarkers, buildShield, buildThing, knockThing,
+  BAR_HEIGHT, COLOR, CRUMBS, buildBits, buildMarkers, buildShield, buildThing, grown, grownBlock, grownCow, knockThing, liftOf,
 } from './models3d.js';
 import { LANE_WIDTH } from './moves.js';
 import { STEPS, buildPodium, poseOnPodium } from './podium.js';
@@ -168,6 +168,7 @@ export function createRenderer(canvas, hudCanvas) {
       const bumped = thing.touchedAt === undefined ? null : game.time - thing.touchedAt;
       const skip = skipped(bumped, thing.side);
       root.position.set(thing.x + skip.x, skip.y, z + skip.z);
+      root.scale.setScalar(grownCow(z));
       model.walk({
         way: -thing.side, steps: thing.steps + skip.hop * 5, moving: thing.walking || skip.hop ? 1 : 0, now: calm.matches ? 0 : now,
         stare: bumped === null ? clamp(1.4 - eta(game, thing) * 0.8, 0, 0.75) : 1,
@@ -175,16 +176,20 @@ export function createRenderer(canvas, hudCanvas) {
       model.fade(clamp(1 - (z + skip.z - 0.3) * 0.9, 0, 1));
       return;
     }
-    if (thing.lanes.length) model.fit(thing.lanes, thing.free, LANE_WIDTH);
+    if (thing.lanes.length) model.fit(thing.lanes, thing.free, LANE_WIDTH, grownBlock(z));
     if (!isJunk(thing) && !isFood(thing)) {
       root.position.set(0, 0, z);
       const loose = knockThing(model, thing, stumble.push(thing), thing.touchedAt === undefined ? null : game.time - thing.touchedAt);
+      model.grow?.(grown(z));
       // Fade out what would fill the screen on its way past the camera.
       model.fade(thing.kind === 'pit' ? 1 : loose.fade * clamp(1 - (z + loose.z - 0.3) * 0.9, 0, 1));
       return;
     }
     const bob = calm.matches ? 0 : Math.sin(now / 160 + thing.at) * 0.04;
-    const big = thing.kind === 'gold' ? 1.5 : isPower(thing) ? 1.35 : 1;
+    // The golden apple has its own way of standing out far away.
+    const far = thing.kind === 'gold' || thing.state === 'smashed' ? 1 : grown(z);
+    const big = Math.max(far, thing.kind === 'gold' ? 1.5 : isPower(thing) ? 1.35 : 1);
+    const lift = liftOf(far);
     root.scale.setScalar(FOOD_SIZE * big);
     if (isJunk(thing)) {
       if (thing.state === 'smashed') {
@@ -195,7 +200,7 @@ export function createRenderer(canvas, hudCanvas) {
         model.fade(clamp(1.4 - gone * 3.4, 0, 1));
       } else {
         // It waits within reach for a moment, so you can still catch it late.
-        root.position.set(thing.x, thing.y + bob, gone ? gone * 9 : Math.min(-0.35, z));
+        root.position.set(thing.x, thing.y + bob + lift, gone ? gone * 9 : Math.min(-0.35, z));
         model.spinner.rotation.set(bob * 3, -clamp((thing.x - player.x) * 0.5, -0.4, 0.4), bob * 3);
         model.fade(gone ? Math.max(0, 0.7 - gone * 5) : 1);
       }
@@ -210,7 +215,7 @@ export function createRenderer(canvas, hudCanvas) {
       root.scale.setScalar(FOOD_SIZE * big * (1 - t * 0.8));
       model.fade(1 - t);
     } else {
-      root.position.set(thing.x, thing.y + bob, z);
+      root.position.set(thing.x, thing.y + bob + lift, z);
       model.fade(clamp(1 - (z - 0.2) * 1.4, 0, 1));
     }
     if (!calm.matches) model.spinner.rotation.y = Math.sin(now / 420 + thing.at) * 0.5;
