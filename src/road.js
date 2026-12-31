@@ -15,8 +15,8 @@ const FOAM_TILE = 12;
 
 const LOOKS = {
   city: { sky: ['#1b1748', '#6b3f9e', '#ff9d8a'], ground: '#2b2750', road: '#4c4a6b', side: '#7d79a6', light: '#ffc7b5' },
-  park: { sky: ['#3d8fe0', '#8fd0f5', '#fff0cf'], ground: '#8dbb6c', road: '#626a80', side: '#cbbd9c', light: '#fff4d8' },
-  beach: { sky: ['#243a86', '#c26aa8', '#ffc58f'], ground: '#d9b183', road: '#6b6480', side: '#d2bd9b', light: '#ffd9b0' },
+  park: { sky: ['#3d8fe0', '#8fd0f5', '#fff0cf'], ground: '#8dbb6c', road: '#626a80', side: '#dcc99d', light: '#fff4d8' },
+  beach: { sky: ['#243a86', '#c26aa8', '#ffc58f'], ground: '#d9b183', road: '#6b6480', side: '#e2c79f', light: '#ffd9b0' },
 };
 
 const box = new THREE.BoxGeometry(1, 1, 1);

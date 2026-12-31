@@ -341,8 +341,8 @@ export function createHud(canvas) {
   function shadeCorners() {
     for (const x of [0, width]) {
       const shade = ctx.createRadialGradient(x, 0, 0, x, 0, scale * 0.62);
-      shade.addColorStop(0, 'rgba(10,10,32,.82)');
-      shade.addColorStop(0.55, 'rgba(10,10,32,.6)');
+      shade.addColorStop(0, 'rgba(10,10,32,.5)');
+      shade.addColorStop(0.55, 'rgba(10,10,32,.3)');
       shade.addColorStop(1, 'rgba(10,10,32,0)');
       ctx.fillStyle = shade;
       ctx.fillRect(x ? width - scale * 0.62 : 0, 0, scale * 0.62, scale * 0.62);

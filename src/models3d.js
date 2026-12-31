@@ -689,15 +689,17 @@ export function buildBits(limit) {
   return mesh;
 }
 
-// Scenery is greyer and hazier than the road, so what you must react to stands out.
+// Scenery is a touch hazier than the road, so what you must react to stands out.
+const GREY = 0.06;
+const HAZE = 0.08;
 export function soften(material) {
   const before = material.onBeforeCompile;
   material.onBeforeCompile = (shader, gl) => {
     before.call(material, shader, gl);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.3, 0.59, 0.11))), 0.42);
+      outgoingLight = mix(outgoingLight, vec3(dot(outgoingLight, vec3(0.3, 0.59, 0.11))), ${GREY});
       #ifdef USE_FOG
-        outgoingLight = mix(outgoingLight, fogColor, 0.24);
+        outgoingLight = mix(outgoingLight, fogColor, ${HAZE});
       #endif
       #include <opaque_fragment>`);
   };
