@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
-  canPunch, eta, fitAt, isClear, isFood, isJunk, isPower, laneX,
+  eta, fitAt, isClear, isFood, isJunk, isPower, laneX,
 } from './game.js';
 import { characterOf } from './characters.js';
 import { createHud } from './hud.js';
 import {
-  BAR_HEIGHT, COLOR, CRUMBS, buildBits, buildMarkers, buildShield, buildThing, knockThing,
+  COLOR, CRUMBS, buildBits, buildMarkers, buildShield, buildThing, knockThing,
 } from './models3d.js';
 import { LANE_WIDTH } from './moves.js';
 import { STEPS, buildPodium, poseOnPodium } from './podium.js';
@@ -234,31 +234,11 @@ export function createRenderer(canvas, hudCanvas) {
     strip.scale.set(LANE_WIDTH * 0.86, Math.max(0.01, front - from), 1);
   }
 
-  // The ring fills up as the food arrives, then flashes white: smash it now.
-  function markJunk(thing, game, now) {
-    const left = clamp(eta(game, thing) / 1.4, 0, 1);
-    const open = canPunch(game, thing);
-    const pulse = open && !calm.matches ? 0.06 * Math.sin(now / 35) : 0;
-    markers.target.visible = true;
-    markers.target.position.set(thing.x, thing.y, -0.3);
-    markers.target.scale.setScalar(FOOD_SIZE * (1.65 + pulse));
-    markers.rim.color.set(open ? COLOR.white : COLOR.smash);
-    markers.rim.opacity = open ? 1 : 0.55 + 0.4 * (1 - left);
-    markers.disc.scale.setScalar(clamp(1 - left, 0.02, 1));
-    markers.fill.opacity = open ? 0.45 : 0.2;
-  }
-
   function markRed(thing, game, clear) {
     const near = clamp(1 - eta(game, thing) / 2, 0, 1);
-    // A blocked lane stays red even once you've left it.
-    markers.zone.color.set(clear && thing.kind === 'bar' ? COLOR.safe : COLOR.danger);
     markers.zone.opacity = clear ? 0.4 : 0.35 + 0.35 * near;
-    if (thing.lanes.length) thing.lanes.forEach((lane, i) => layStrip(markers.strips[i], lane, stumble.place(thing, game)));
-    else if (thing.kind === 'bar') {
-      // Get your head under this line.
-      markers.line.visible = true;
-      markers.line.position.set(0, BAR_HEIGHT, 0);
-    }
+    // A blocked lane stays red even once you've left it.
+    thing.lanes.forEach((lane, i) => layStrip(markers.strips[i], lane, stumble.place(thing, game)));
   }
 
   function markFood(thing, game, clear) {
@@ -276,15 +256,8 @@ export function createRenderer(canvas, hudCanvas) {
     return to < player.x ? 'left' : 'right';
   }
 
-  function showWay(thing, player, clear, now) {
+  function showWay(thing, player, now) {
     const u = player.unit;
-    const head = player.p.head.y + player.air;
-    if (clear) {
-      markers.tick.visible = true;
-      markers.tick.position.set(player.x, head + u * 1.05, 0);
-      markers.tick.scale.setScalar(u * 0.6);
-      return;
-    }
     const way = wayFor(thing, player);
     const bounce = calm.matches ? 0 : Math.abs(Math.sin(now / 150)) * 0.12;
     const y = player.p.chest.y + player.air;
@@ -378,7 +351,6 @@ export function createRenderer(canvas, hudCanvas) {
       const left = eta(game, thing);
       const clear = isClear(thing, player);
       if (isJunk(thing)) {
-        markJunk(thing, game, now);
         if (left < 0.45) near = nearestHand(player, thing);
         continue;
       }
@@ -391,7 +363,7 @@ export function createRenderer(canvas, hudCanvas) {
       // timing, so its arrow always comes, at the moment to go.
       const helped = game.phase === 'practice' || game.phase === 'demo' || thing.isNew;
       const jumpNow = thing.kind === 'pit' && left < JUMP_CUE;
-      if (thing === next && (jumpNow || (helped && (thing.kind !== 'pit' || clear) && left < 1.8))) showWay(thing, player, clear, now);
+      if (thing === next && !clear && (jumpNow || (helped && thing.kind !== 'pit' && left < 1.8))) showWay(thing, player, now);
     }
 
     const rest = game.phase === 'break' ? game.pause : null;

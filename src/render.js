@@ -1,5 +1,5 @@
 import {
-  canPunch, eta, fitAt, isClear, isFood, isJunk, laneX,
+  eta, fitAt, isClear, isFood, isJunk, laneX,
 } from './game.js';
 import { characterOf } from './characters.js';
 import { createHud } from './hud.js';
@@ -221,7 +221,7 @@ export function createRenderer(canvas, hudCanvas) {
         }
         ctx.closePath();
       } else ctx.arc(x, y, metre * 0.36 * big, 0, Math.PI * 2);
-      ctx.fillStyle = junk ? (canPunch(game, thing) ? COLOR.white : COLOR.smash) : COLOR.take;
+      ctx.fillStyle = junk ? COLOR.danger : COLOR.take;
       ctx.fill();
       words(PICTURES[thing.kind], thing.x, thing.y + drop, near, 0.42 * big);
     } else if (thing.state === 'eaten') {

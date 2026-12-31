@@ -102,11 +102,10 @@
   #sign-icon.flip { transform: scaleX(-1); }
   #sign-icon .thumb { stroke: var(--plate); stroke-width: 5; }
   #sign-word { font-size: 4.6vh; line-height: 1; white-space: nowrap; }
-  #sign-bar { position: absolute; inset: auto 0 0; height: 1.5vh; background: var(--color); transform: scaleX(var(--left, 0)); }
   /* Words next to the sign have to fit between the score and the lives. */
   #sign:not([hidden]) + #call-text { font-size: .66em; text-align: left; }
   #call-big, #call-small { -webkit-text-stroke-width: .16em; }
-  #practice, #sound, #full, #party {
+  #practice, #back, #full, #party {
     position: fixed;
     right: 1rem;
     bottom: 2.4vh;
@@ -117,12 +116,20 @@
   }
   #party, #practice { position: static; font-size: clamp(1.1rem, 3.1vh, 2rem); background: rgb(255 255 255 / .2); }
   #full { bottom: 9vh; }
-  #sound:hover, #full:hover { background: rgb(40 40 84 / .9); }
+  #back:hover, #full:hover { background: rgb(40 40 84 / .9); }
   #practice:hover, #party:hover, #picker button:hover { background: rgb(255 255 255 / .32); }
   #call-text.pop { animation: pop .25s ease-out; }
   @keyframes pop { from { transform: scale(1.5); opacity: 0; } }
   #speed { position: fixed; left: 1rem; bottom: 1.8vh; font-size: .9rem; opacity: .65; }
   body[data-mode="error"] #panel { inset: 0; align-content: center; }
+
+  /* How much of the game has arrived. */
+  #loading { order: -1; position: relative; width: min(100%, 60vh); height: 5vh; overflow: hidden; border-radius: 99px; background: rgb(255 255 255 / .2); }
+  #loading i { position: absolute; inset: 0; border-radius: inherit; background: var(--smash); transform: translateX(calc((var(--loaded, 0) - 1) * 100%)); }
+  /* Everything is here and being set up. How long that takes can't be measured, so it only shows it's alive. */
+  #loading.finishing i { animation: breathe .8s ease-in-out infinite alternate; }
+  @keyframes breathe { to { opacity: .45; } }
+  #loading span { position: absolute; inset: 0; display: grid; place-items: center; font-size: 3vh; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: none; -webkit-text-stroke: .22em var(--wall); paint-order: stroke fill; }
 
   /* Camera check: what the camera can see of you. */
   #checks { display: flex; gap: .9em; margin: 0; padding: 0; list-style: none; font-size: clamp(1.1rem, 3.2vh, 2rem); }
@@ -208,6 +215,7 @@
   <div id="photos" hidden></div>
   <h1 id="heading"></h1>
   <p id="message"></p>
+  <div id="loading" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" hidden><i></i><span id="loading-text"></span></div>
   <ul id="checks" hidden>
     <li data-part="head">Head</li>
     <li data-part="hands">Hands</li>
@@ -215,7 +223,7 @@
   </ul>
   <ol id="board" hidden></ol>
   <button id="button" type="button"></button>
-  <button id="party" type="button"></button>
+  <button id="party" type="button">Party mode, 2 to 6 people</button>
   <button id="practice" type="button" hidden>Practice the moves first</button>
   <p id="best" hidden></p>
   <p id="privacy">Your video never leaves this device. The body tracking sends usage stats to <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google</a>.</p>
@@ -223,12 +231,12 @@
 <div id="caption" aria-hidden="true"></div>
 <div id="picker"><button id="pick-back" type="button">◀</button><span id="pick-name" aria-live="polite"></span><button id="pick-next" type="button">▶</button><div id="pick-hint"></div></div>
 <div id="call">
-  <div id="sign" aria-hidden="true" hidden><svg id="sign-icon" viewBox="0 0 100 100"></svg><span id="sign-word"></span><i id="sign-bar"></i></div>
+  <div id="sign" aria-hidden="true" hidden><svg id="sign-icon" viewBox="0 0 100 100"></svg><span id="sign-word"></span></div>
   <div id="call-text" aria-live="assertive"><div id="call-big"></div><div id="call-small"></div></div>
 </div>
 <div id="pause" role="status" hidden><div id="pause-big"></div><div id="pause-small"></div></div>
 <button id="full" type="button" hidden>Full screen</button>
-<button id="sound" type="button" title="Press M to switch the sound on or off">Sound on</button>
+<button id="back" type="button" hidden>Back</button>
 <div id="hold"></div>
 <div id="speed"></div>
 <script type="module" src="/src/main.js"></script>

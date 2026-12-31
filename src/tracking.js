@@ -1,4 +1,5 @@
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
+import { downloadTracking, forgetDownloads, loaded } from './download.js';
 
 // World units: y runs 0 (top of camera view) to 1 (bottom). x is centred on 0
 // and mirrored, so moving to your left moves the figure to the screen's left.
@@ -47,10 +48,19 @@ const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, v: Math.min(a.v
 // Works at the top of a site or in a folder of one.
 const served = (path) => new URL(path, document.baseURI).href;
 
-async function createLandmarker() {
-  const files = await FilesetResolver.forVisionTasks(served('wasm'));
+let onProgress = () => {};
+
+async function getFiles() {
+  const paths = await FilesetResolver.forVisionTasks(served('wasm'));
+  const urls = { engine: paths.wasmBinaryPath, model: served('models/pose_landmarker_lite.task') };
+  return { paths, ...await downloadTracking(urls, () => onProgress()) };
+}
+
+async function createLandmarker({ paths, engine, model }) {
+  const engineUrl = URL.createObjectURL(engine);
+  const files = { ...paths, wasmBinaryPath: engineUrl };
   const options = (delegate) => ({
-    baseOptions: { modelAssetPath: served('models/pose_landmarker_lite.task'), delegate },
+    baseOptions: { modelAssetBuffer: model, delegate },
     runningMode: 'VIDEO',
     numPoses: 1,
   });
@@ -58,7 +68,9 @@ async function createLandmarker() {
     return await PoseLandmarker.createFromOptions(files, options('GPU'));
   } catch (gpuError) {
     console.warn('Graphics-card tracking unavailable, using the processor instead.', gpuError);
-    return PoseLandmarker.createFromOptions(files, options('CPU'));
+    return await PoseLandmarker.createFromOptions(files, options('CPU'));
+  } finally {
+    URL.revokeObjectURL(engineUrl);
   }
 }
 
@@ -77,6 +89,19 @@ async function openCamera() {
     if (error.name === 'NotFoundError') throw new CameraError('missing', error);
     if (error.name === 'NotReadableError') throw new CameraError('busy', error);
     throw new CameraError('unknown', error);
+  }
+}
+
+const pause = (ms) => new Promise((done) => { setTimeout(done, ms); });
+
+async function reopenCamera() {
+  for (let tries = 3; ; tries -= 1) {
+    try {
+      return await openCamera();
+    } catch (error) {
+      if (tries === 1) throw error;
+      await pause(700);
+    }
   }
 }
 
@@ -100,9 +125,42 @@ export const tracker = {
   _lastUpdate: 0,
   _waited: 0, // milliseconds spent watching without a new picture
 
-  async start() {
+  // `report` hears whether the camera is on and how much has loaded, from 0 to 1.
+  async start(report = () => {}) {
     this.stop();
-    const stream = await openCamera();
+    let camera = false;
+    onProgress = () => report({ camera, loaded: loaded() });
+    // Download while the browser asks about the camera, to save time.
+    const files = this._landmarker ? null : getFiles();
+    files?.catch(() => {}); // dealt with below, once the camera is on
+    onProgress();
+    let track = await this._show(await openCamera());
+    camera = true;
+    onProgress();
+    if (files) {
+      try {
+        this._landmarker = await this._prepare(await files);
+        forgetDownloads();
+      } catch (error) {
+        this.stop();
+        throw new CameraError('model', error);
+      }
+      // A camera can give up while the page is busy getting ready. Turn it back on.
+      await pause(100);
+      if (track.readyState === 'ended') {
+        this.stop();
+        track = await this._show(await reopenCamera());
+      }
+    }
+    const video = this._video;
+    track.addEventListener('ended', () => {
+      if (this._video !== video) return;
+      this.stop();
+      this.onCameraLost?.();
+    });
+  },
+
+  async _show(stream) {
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
@@ -116,19 +174,20 @@ export const tracker = {
     }
     this.aspect = video.videoWidth / video.videoHeight || 16 / 9;
     this._watch(video);
-    stream.getVideoTracks()[0].addEventListener('ended', () => {
-      if (this._video !== video) return;
-      this.stop();
-      this.onCameraLost?.();
-    });
-    if (!this._landmarker) {
-      try {
-        this._landmarker = await createLandmarker();
-      } catch (error) {
-        this.stop();
-        throw new CameraError('model', error);
-      }
-    }
+    return stream.getVideoTracks()[0];
+  },
+
+  // The first look at a picture can freeze the page for several seconds while the
+  // graphics chip gets ready. Do it now, behind the loading bar.
+  async _prepare(files) {
+    const landmarker = await createLandmarker(files);
+    const blank = document.createElement('canvas');
+    blank.width = this._video.videoWidth || 640;
+    blank.height = this._video.videoHeight || 360;
+    blank.getContext('2d').fillRect(0, 0, blank.width, blank.height);
+    await pause(60); // let the screen catch up first
+    landmarker.detectForVideo(blank, 1);
+    return landmarker;
   },
 
   stop() {

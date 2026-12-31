@@ -4,8 +4,6 @@ let audio = null;
 let out = null;
 let noise = null;
 let music = null;
-let volume = null; // everything goes through here, so one switch mutes it all
-let muted = false;
 
 // Browsers only allow sound after a click, so call this from a button.
 export function unlockSound() {
@@ -15,9 +13,7 @@ export function unlockSound() {
   }
   audio = new AudioContext();
   out = audio.createDynamicsCompressor();
-  volume = audio.createGain();
-  volume.gain.value = muted ? 0 : 1;
-  out.connect(volume).connect(audio.destination);
+  out.connect(audio.destination);
   noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
   const samples = noise.getChannelData(0);
   for (let i = 0; i < samples.length; i += 1) samples[i] = Math.random() * 2 - 1;
@@ -239,9 +235,4 @@ export function play(name, details = {}) {
 // Call every frame to keep the music in step with the game.
 export function conduct(state) {
   if (audio?.state === 'running') music.update(state);
-}
-
-export function setMuted(on) {
-  muted = on;
-  if (audio) volume.gain.setTargetAtTime(on ? 0 : 1, audio.currentTime, 0.03);
 }

@@ -14,7 +14,7 @@ import { createPose, standIn } from './pose.js';
 import { createRenderer as createFlatRenderer } from './render.js';
 import { createRenderer } from './render3d.js';
 import { ICONS, createSign } from './sign.js';
-import { conduct, play, setMuted, unlockSound } from './sound.js';
+import { conduct, play, unlockSound } from './sound.js';
 
 const HOLD_TO_START = 0.8;
 const HANDS_SETTLE = 1.5; // after this, hands that never came down count too
@@ -31,7 +31,6 @@ const SLOW_TRACKING = 15; // updates a second
 const PHOTO_SIZE = 360; // pixels
 const BEST_KEY = 'duck-best-road'; // scores from before the road don't compare
 const LEARNED_KEY = 'duck-learned-road';
-const MUTED_KEY = 'duck-muted';
 const CHARACTER_KEY = 'duck-character';
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +40,8 @@ const ui = {
   callSmall: $('call-small'), speed: $('speed'), checks: $('checks'), best: $('best'),
   caption: $('caption'), pause: $('pause'), pauseBig: $('pause-big'), pauseSmall: $('pause-small'),
   sign: $('sign'), signIcon: $('sign-icon'), signWord: $('sign-word'),
-  full: $('full'), sound: $('sound'), party: $('party'), board: $('board'), photos: $('photos'),
+  loading: $('loading'), loadingText: $('loading-text'),
+  full: $('full'), back: $('back'), party: $('party'), board: $('board'), photos: $('photos'),
   picker: $('picker'), pickName: $('pick-name'), pickHint: $('pick-hint'), pickBack: $('pick-back'), pickNext: $('pick-next'),
 };
 const renderer = makeRenderer();
@@ -66,7 +66,7 @@ const ERRORS = {
   missing: ['No camera found', 'Plug in a webcam, or open its privacy shutter, then try again.'],
   busy: ['Camera is in use', 'Close other apps using the camera, such as Zoom or Teams, then try again.'],
   unsupported: ['This page can’t use a camera', 'Open it in Chrome or Edge at the localhost address.'],
-  model: ['Body tracking didn’t load', 'Reload the page. If it keeps happening, run npm install again.'],
+  model: ['The game didn’t finish loading', 'Check your internet connection, then try again.'],
   unplugged: ['Camera disconnected', 'Reconnect it, then try again.'],
   tracking: ['Body tracking stopped', 'Reload the page to start it again.'],
   graphics: ['The 3D picture stopped', 'Reload the page to start it again.'],
@@ -86,10 +86,10 @@ const PROBLEMS = {
 };
 
 const LESSONS = {
-  junk: ['Smash the junk food', 'Hit it with your hand when the ring turns white'],
+  junk: ['Smash the junk food', 'Hit it with your hand when it reaches you'],
   good: ['Take the healthy food', 'Step into its lane and let it come to you'],
   pit: ['Jump the pit', 'Jump when the arrows show'],
-  bar: ['Duck under the bar', 'Get your head under the red line'],
+  bar: ['Duck under the bar', 'Get your head under the red board'],
   block: ['Change lane', 'Step to the lane without a roadblock'],
 };
 const POWER_TEXT = {
@@ -118,7 +118,6 @@ let warned = new Set(); // pits you've been beeped about
 let nextMove = createSign();
 let before = null; // how you were moving a moment ago
 let foodRow = 0; // pieces of healthy food in a row
-let muted = read(MUTED_KEY) === 'yes';
 let held = 0;
 let handsWereDown = false;
 let waitedFor = 0;
@@ -175,14 +174,14 @@ function enter(next) {
   ui.checks.hidden = next !== 'ready';
   ui.pause.hidden = true;
   ui.sign.hidden = true;
+  ui.loading.hidden = true;
   const best = Number(read(BEST_KEY)) || 0;
   setText(ui.best, best ? `Your best score is ${best}` : '');
   ui.best.hidden = !best || Boolean(party) || !(next === 'start' || next === 'ready');
   setText(ui.caption, '');
   showPracticeChoice();
-  const calm = next !== 'play' && next !== 'loading' && next !== 'error';
-  ui.party.hidden = !calm;
-  setText(ui.party, party || next === 'count' ? 'Leave party' : 'Party mode, 2 to 6 people');
+  ui.party.hidden = next !== 'start';
+  ui.back.hidden = next === 'start' || next === 'loading';
   showBoard();
   showPhotos();
   showPicker();
@@ -347,14 +346,40 @@ function showFull() {
   ui.full.hidden = !document.fullscreenEnabled || Boolean(document.fullscreenElement);
 }
 
+function showLoading({ camera, loaded }) {
+  if (mode !== 'loading') return;
+  const waiting = loaded < 1;
+  if (!camera) show({ message: 'Starting the camera. Allow it if your browser asks.' });
+  else show({ message: waiting ? 'Loading the game. It’s only slow the first time.' : 'Almost ready. This can take a few seconds.' });
+  const percent = Math.round(loaded * 100);
+  ui.loading.hidden = false;
+  ui.loading.style.setProperty('--loaded', loaded);
+  ui.loading.classList.toggle('finishing', camera && !waiting);
+  ui.loading.setAttribute('aria-valuenow', percent);
+  setText(ui.loadingText, waiting ? `${percent}%` : '');
+}
+
+function goHome() {
+  tracker.stop();
+  leaveParty();
+  game = null;
+  paused = null;
+  renderer.clearEffects();
+  clearCall();
+  enter('start');
+  show({
+    message: 'Your body is the controller. Smash the junk food, take what’s green and dodge everything else.',
+    button: 'Start game',
+  });
+}
+
 async function turnOnCamera() {
   unlockSound();
   fillScreen();
   enter('loading');
-  show({ message: 'Starting the camera. Allow it if your browser asks.' });
   prepareCharacters();
   try {
-    await tracker.start();
+    await tracker.start(showLoading);
   } catch (error) {
     fail(error.kind ?? 'unknown', error);
     return;
@@ -494,7 +519,7 @@ const REACTIONS = {
   },
   go() {
     play('level');
-    callOut('Run!', 'Smash yellow, take green, avoid red', 2.4);
+    callOut('Run!', 'Smash junk food, take what’s green, dodge the rest', 2.4);
   },
   smash(event) {
     if (event.points) photos.plan('smash', CAPTIONS.smash);
@@ -625,8 +650,7 @@ let signed = '';
 function showSign(move) {
   ui.sign.hidden = !move;
   if (!move) return;
-  const { icon, word, color, flip = false, left, now } = move;
-  ui.sign.style.setProperty('--left', left);
+  const { icon, word, color, flip = false, now } = move;
   const looks = [icon, word, color, flip, now].join();
   if (looks === signed) return;
   signed = looks;
@@ -665,18 +689,6 @@ function conductMusic() {
       scene: resting ? 'rest' : 'run', route: game.route, ran: game.heat, streak: game.streak, heart: game.pause?.heart, paused: Boolean(paused),
     });
   }
-}
-
-function showMuted() {
-  setText(ui.sound, muted ? 'Sound off' : 'Sound on');
-  ui.sound.setAttribute('aria-pressed', String(!muted));
-  setMuted(muted);
-}
-
-function toggleSound() {
-  muted = !muted;
-  save(MUTED_KEY, muted ? 'yes' : 'no');
-  showMuted();
 }
 
 function playFrame(player, problem, dt) {
@@ -790,14 +802,8 @@ document.addEventListener('visibilitychange', () => {
 ui.button.addEventListener('click', () => (mustReload ? location.reload() : turnOnCamera()));
 ui.party.addEventListener('click', () => {
   ui.party.blur();
-  if (party || mode === 'count') {
-    leaveParty();
-    enter('ready');
-    return;
-  }
   wantParty = true;
-  if (mode === 'start') turnOnCamera();
-  else enter('count');
+  turnOnCamera();
 });
 ui.pickBack.addEventListener('click', () => pick(-1));
 ui.pickNext.addEventListener('click', () => pick(1));
@@ -805,9 +811,11 @@ ui.practice.addEventListener('click', () => {
   wantPractice = true;
   showPracticeChoice();
 });
-ui.sound.addEventListener('click', () => {
-  toggleSound();
-  ui.sound.blur(); // so a later key press doesn't press it again
+// After some failures only a fresh page works.
+ui.back.addEventListener('click', () => {
+  ui.back.blur(); // so a later key press doesn't press it again
+  if (mustReload) location.reload();
+  else goHome();
 });
 ui.full.addEventListener('click', () => {
   ui.full.blur();
@@ -817,14 +825,8 @@ document.addEventListener('fullscreenchange', showFull);
 document.addEventListener('keydown', (event) => {
   if (event.key === 'ArrowLeft') pick(-1);
   if (event.key === 'ArrowRight') pick(1);
-  if (event.key.toLowerCase() === 'm' && !event.repeat && !event.ctrlKey && !event.altKey && !event.metaKey) toggleSound();
 });
-showMuted();
 showFull();
-enter('start');
-show({
-  message: 'Your body is the controller. Smash what’s yellow, take what’s green, avoid what’s red.',
-  button: 'Turn on camera',
-});
+goHome();
 renderer.relight(performance.now());
 requestAnimationFrame(frame);

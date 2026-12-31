@@ -2,7 +2,7 @@ import {
   eta, isClear, isFood, isJunk, laneX,
 } from './game.js';
 
-// The big sign at the top of the screen: your next move, and how long until you make it.
+// The big sign at the top of the screen: your next move. It fills with colour when it's time to make it.
 
 const SHOW_FROM = 2.2; // seconds before something arrives
 // Seconds before it arrives that it's time to move.
@@ -10,7 +10,6 @@ const MOVE_AT = { junk: 0.2, pit: 0.62, bar: 0.6, block: 0.7, cow: 0.7, good: 0.
 // Something red costs a life, so once it's this close it goes before food.
 const RED_FIRST = { food: 0.2, junk: -0.08 }; // seconds before it's time to move
 const KEEP_OUT = 1.1; // seconds before a roadblock arrives that its lane stops being worth stepping into
-const STAYS = { pit: 'Good', bar: 'Stay low' };
 
 const ARROW = 'M50 6L90 50H64V94H36V50H10Z';
 const FINGERS = [20, 36, 52, 68].map((x) => `<rect x="${x}" y="18" width="14" height="40" rx="7"/>`).join('');
@@ -19,7 +18,6 @@ export const ICONS = {
   down: `<path d="${ARROW}" transform="rotate(180 50 50)"/>`,
   left: `<path d="${ARROW}" transform="rotate(-90 50 50)"/>`,
   right: `<path d="${ARROW}" transform="rotate(90 50 50)"/>`,
-  stay: '<path d="M14 54L38 78L86 24" fill="none" stroke="currentColor" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>',
   fist: `${FINGERS}<rect x="20" y="46" width="62" height="38" rx="13"/><rect class="thumb" x="13" y="50" width="46" height="18" rx="9"/>`,
 };
 
@@ -42,9 +40,10 @@ function untilMove(game, thing, player) {
   return eta(game, thing) - MOVE_AT[thing.family] - far * 0.3;
 }
 
+// Returns null when you're fine where you are.
 function moveFor(thing, player) {
   if (isJunk(thing)) return { icon: 'fist', word: 'Smash', color: 'smash', flip: thing.side > 0 };
-  if (isClear(thing, player)) return { icon: 'stay', word: STAYS[thing.kind] ?? 'Stay', color: 'safe' };
+  if (isClear(thing, player)) return thing.kind === 'bar' ? { icon: 'down', word: 'Stay low', color: 'safe' } : null;
   if (thing.kind === 'pit') return { icon: 'up', word: 'Jump', color: 'danger' };
   if (thing.kind === 'bar') return { icon: 'down', word: 'Duck', color: 'danger' };
   const way = goalFor(thing, player) < player.x ? 'left' : 'right';
@@ -52,10 +51,8 @@ function moveFor(thing, player) {
 }
 
 export function createSign() {
-  let last = null; // what the sign is about
-  let from = SHOW_FROM; // how far off it was when the sign turned to it
-  // Returns null when there is nothing to do, else what to show. `left` runs
-  // from 1 down to 0, and `now` is true once it's time to move.
+  // Returns null when there is nothing to do, else what to show. `now` is true
+  // once it's time to move.
   return (game, player) => {
     if (game.tumble || game.phase === 'break') return null;
     const coming = game.things
@@ -74,13 +71,7 @@ export function createSign() {
       const soon = isJunk(thing) ? RED_FIRST.junk : RED_FIRST.food;
       thing = coming.find((t) => isRed(t) && !isClear(t, player) && untilMove(game, t, player) < soon) ?? thing;
     }
-    const until = untilMove(game, thing, player);
-    if (thing !== last) {
-      last = thing;
-      from = Math.max(0.3, until);
-    }
     const move = moveFor(thing, player);
-    const left = move.icon === 'stay' ? 0 : Math.min(1, Math.max(0, until / from));
-    return { ...move, left, now: move.icon !== 'stay' && until <= 0 };
+    return move && { ...move, now: move.color !== 'safe' && untilMove(game, thing, player) <= 0 };
   };
 }

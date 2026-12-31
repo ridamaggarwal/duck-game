@@ -4,8 +4,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { LOOSE, knocked } from './stumble.js';
 
 // Everything solid in the 3D view: glossy vinyl toys with an ink outline. Three
-// colours carry the rules: yellow is for smashing, green is for taking and red
-// is for avoiding. Light blue means you're clear.
+// colours carry the rules: green is for taking and red is for avoiding, or for
+// smashing when it's food on a jagged burst. Light blue means you're clear.
 export const COLOR = {
   smash: '#ffc928', smashEdge: '#fff0a8', take: '#2fd35c', takeEdge: '#c4ffd0',
   danger: '#e8322a', dangerDark: '#7d1220', dangerEdge: '#ff9a8c',
@@ -116,9 +116,6 @@ const heart = solid(heartShape, 0.12, 0.05);
 const arrowDown = solid(outlineShape([
   [0, -0.6], [0.6, 0], [0.24, 0], [0.24, 0.6], [-0.24, 0.6], [-0.24, 0], [-0.6, 0],
 ]), 0.1, 0.03);
-const tickShape = solid(outlineShape([
-  [-0.5, 0.02], [-0.32, 0.2], [-0.1, -0.03], [0.4, 0.5], [0.58, 0.32], [-0.1, -0.4],
-]), 0.12, 0.04);
 const arrowUp = arrowDown.clone().rotateZ(Math.PI);
 const starShape = solid(outlineShape(Array.from({ length: 10 }, (_, i) => {
   const [turn, far] = [(i / 10) * Math.PI * 2 + Math.PI / 2, i % 2 ? 0.42 : 1];
@@ -207,7 +204,7 @@ export const CRUMBS = {
   burger: [bun, '#7ccb4b', '#5a2d1a'], fries: ['#ffd766', COLOR.band], donut: [COLOR.band, '#cf9350'], pizza: ['#ffbf45', '#c2452f'], soda: [COLOR.suitEdge, '#ffffff'],
 };
 
-// Behind junk food sits a jagged yellow burst, behind healthy food a smooth
+// Behind junk food sits a jagged red burst, behind healthy food a smooth
 // green ring, so you can tell them apart by shape as well as colour.
 const jagged = [];
 for (let i = 0; i < 28; i += 1) {
@@ -499,7 +496,7 @@ export function buildThing(kind) {
     const junk = JUNK_LOOK.has(kind);
     model.spinner = new THREE.Group();
     toy(baked[kind], skin, ink, model.spinner);
-    const color = junk ? COLOR.smash : COLOR.take;
+    const color = junk ? COLOR.danger : COLOR.take;
     const back = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, fog: false });
     model.sign = new THREE.Group();
     model.sign.position.z = -0.75;
@@ -532,14 +529,6 @@ export function buildMarkers() {
   const root = new THREE.Group();
   const onTop = { depthTest: false };
 
-  // Smash here. The disc fills the ring as the food arrives.
-  const target = new THREE.Group();
-  const rim = marker(COLOR.smash, onTop);
-  const fill = marker(COLOR.smash, onTop);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 8, 56), rim);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(1, 48), fill);
-  target.add(disc, ring);
-
   // Lanes to leave are red, the lane to be in is green.
   const flat = (material) => {
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
@@ -550,7 +539,6 @@ export function buildMarkers() {
   const strips = [flat(zone), flat(zone)];
   const good = marker(COLOR.take);
   const path = flat(good);
-  const line = new THREE.Mesh(new THREE.PlaneGeometry(ROAD * 2, 0.045), zone);
 
   const arrowSkin = marker(COLOR.white, onTop);
   const arrowInk = inkMaterial(COLOR.ink, 0.025, { ...onTop, transparent: true });
@@ -562,7 +550,6 @@ export function buildMarkers() {
     arrow.add(back, front);
     return arrow;
   });
-  const tick = new THREE.Mesh(tickShape, marker(COLOR.safe, onTop));
 
   // Rings drawn in by a magnet.
   const pulls = [0, 1].map(() => {
@@ -574,11 +561,11 @@ export function buildMarkers() {
   // Circling your head after a knock.
   const stars = [0, 1, 2, 3].map(() => new THREE.Mesh(starShape, marker(COLOR.white, onTop)));
 
-  root.add(...pulls, ...stars, target, line, path, tick, ...strips, ...arrows);
+  root.add(...pulls, ...stars, path, ...strips, ...arrows);
   root.traverse((m) => {
     if (m.isMesh && m.material.depthTest === false && !m.renderOrder) m.renderOrder = 10;
   });
-  return { root, target, rim, fill, disc, zone, strips, good, path, line, arrows, tick, pulls, stars };
+  return { root, zone, strips, good, path, arrows, pulls, stars };
 }
 
 // ---- The shield ----
