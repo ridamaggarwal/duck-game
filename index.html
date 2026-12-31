@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duck!</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --wall: #0a0a20;
+    --text: #efeaff;
+    --smash: #ffd042;
+    --player: #6fd9ff;
+    --safe: #7fe6ff;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0;
+    height: 100vh;
+    overflow: hidden;
+    background: var(--wall);
+    color: var(--text);
+    font-family: Bahnschrift, "DIN Alternate", "Roboto Condensed", sans-serif;
+    font-stretch: 85%;
+  }
+  #stage, #hud { position: fixed; inset: 0; width: 100%; height: 100%; }
+  /* Keeps the menu readable over the street. */
+  body:not([data-mode="play"])::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background: linear-gradient(90deg, rgb(10 10 32 / .86) 0 30%, rgb(10 10 32 / 0) 66%);
+  }
+  body[data-mode="error"]::before { background: rgb(10 10 32 / .86); }
+  @media (max-aspect-ratio: 6/5) {
+    body:not([data-mode="play"])::before { background: linear-gradient(0deg, rgb(10 10 32 / .86) 0 35%, rgb(10 10 32 / 0) 60%); }
+  }
+  #stage { z-index: -1; }
+  #panel {
+    position: fixed;
+    inset: auto 0 9vh;
+    display: grid;
+    justify-items: center;
+    gap: 1.6vh;
+    padding: 0 6vw;
+    text-align: center;
+    text-shadow: 0 0 1em var(--wall), 0 0 .4em var(--wall);
+  }
+  h1, p { margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(2rem, 6vh, 4rem); font-weight: 600; }
+  /* Sized to be read from across the room. */
+  #message { font-size: clamp(1.25rem, 4.2vh, 3rem); line-height: 1.25; max-width: 26em; }
+  button {
+    margin-top: 1vh;
+    padding: .55em 1.3em .6em;
+    font: inherit;
+    font-size: clamp(1.2rem, 3.4vh, 2.2rem);
+    font-weight: 600;
+    color: var(--wall);
+    background: var(--smash);
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  button:hover { background: #ffe07f; }
+  button:focus-visible { outline: 3px solid var(--player); outline-offset: 4px; }
+  #hold {
+    position: fixed;
+    inset: auto 0 0;
+    height: 1.4vh;
+    background: var(--smash);
+    transform: scaleX(var(--held, 0));
+  }
+  #call {
+    position: fixed;
+    inset: 2.5vh 0 auto;
+    text-align: center;
+    font-size: clamp(2rem, 8vh, 6rem);
+    font-weight: 700;
+    text-shadow: 0 0 .3em var(--wall);
+    -webkit-text-stroke: .16em var(--wall);
+    paint-order: stroke fill;
+    line-height: 1;
+    pointer-events: none;
+  }
+  #call-small { font-size: .56em; font-weight: 600; margin-top: .2em; }
+  #practice, #sound, #party {
+    position: fixed;
+    right: 1rem;
+    bottom: 2.4vh;
+    margin: 0;
+    font-size: clamp(1rem, 2.5vh, 1.7rem);
+    color: var(--text);
+    background: rgb(10 10 32 / .78);
+  }
+  #party, #practice { position: static; font-size: clamp(1.1rem, 3.1vh, 2rem); background: rgb(255 255 255 / .2); }
+  #sound:hover { background: rgb(40 40 84 / .9); }
+  #practice:hover, #party:hover, #picker button:hover { background: rgb(255 255 255 / .32); }
+  #call.pop { animation: pop .25s ease-out; }
+  @keyframes pop { from { transform: scale(1.5); opacity: 0; } }
+  #speed { position: fixed; left: 1rem; bottom: 1.8vh; font-size: .9rem; opacity: .65; }
+  body[data-mode="error"] #panel { inset: 0; align-content: center; }
+
+  /* Camera check: what the camera can see of you. */
+  #checks { display: flex; gap: .9em; margin: 0; padding: 0; list-style: none; font-size: clamp(1.1rem, 3.2vh, 2rem); }
+  #checks li { display: flex; align-items: center; gap: .4em; opacity: .7; }
+  #checks li::before {
+    content: ""; width: .95em; height: .95em; border: .13em solid currentColor; border-radius: 50%;
+  }
+  #checks li.ok { opacity: 1; color: var(--safe); }
+  #checks li.ok::before { content: "✓"; border: 0; line-height: .8; font-weight: 700; }
+  #best { font-size: clamp(1rem, 2.6vh, 1.6rem); opacity: .8; }
+  #privacy { font-size: clamp(.9rem, 2vh, 1.2rem); opacity: .8; }
+  #privacy a { color: inherit; }
+  body:not([data-mode="start"]) #privacy { display: none; }
+
+  /* Everyone's results in party mode. */
+  #board { margin: 0; padding: 0; list-style: none; width: min(100%, 34rem); font-size: clamp(1.1rem, 3.1vh, 2rem); font-variant-numeric: tabular-nums; text-align: left; }
+  #board li { display: grid; grid-template-columns: 1.4em 1fr 3.6em 3.4em 5em; gap: .5em; padding: .22em .5em; border-radius: .4em; }
+  #board li.now { background: rgb(255 255 255 / .16); }
+  #board span:nth-child(n+3) { text-align: right; }
+  #board span:nth-child(3) { color: var(--smash); font-weight: 700; }
+
+  /* Photos from the run, like prints stuck to a wall. */
+  #photos { position: fixed; right: 2vw; top: 4vh; display: grid; gap: 1.6vh; }
+  #photos figure { margin: 0; padding: .7vh .7vh 0; background: #fff; color: #17132b; box-shadow: 0 .6vh 2vh rgb(0 0 0 / .45); rotate: -3deg; animation: print .3s ease-out backwards .95s; }
+  #photos figure:nth-child(2) { rotate: 2.5deg; animation-delay: 1.3s; }
+  #photos figure:nth-child(3) { rotate: -1.5deg; animation-delay: 1.65s; }
+  #photos canvas { display: block; width: min(13vw, 21vh); height: auto; }
+  #photos figcaption { text-shadow: none; padding: .5vh 0 .7vh; text-align: center; font-size: clamp(.9rem, 2.4vh, 1.6rem); font-weight: 600; }
+  @keyframes print { from { transform: scale(1.5); opacity: 0; } }
+
+  /* Who you are, under the character. */
+  #picker {
+    position: fixed; right: 28vw; bottom: 2.4vh; transform: translateX(50%);
+    display: grid; grid-template-columns: auto 6.4em auto; align-items: center; justify-items: center; gap: .1em .5em;
+    font-size: clamp(1.4rem, 5vh, 3.2rem); font-weight: 700; white-space: nowrap;
+    text-shadow: 0 0 .5em var(--wall), 0 0 .15em var(--wall);
+  }
+  #picker button { margin: 0; padding: 0; width: 1.7em; height: 1.7em; font-size: .7em; line-height: 1; color: var(--text); background: rgb(10 10 32 / .72); }
+  #pick-hint { grid-column: 1 / -1; font-size: .48em; font-weight: 500; }
+  #pick-hint:empty { display: none; }
+
+  /* What the pretend player on the home screen is doing. */
+  #caption {
+    position: fixed; right: 28vw; top: 5vh; transform: translateX(50%);
+    font-size: clamp(1.3rem, 5vh, 3.2rem); font-weight: 600; white-space: nowrap;
+    text-shadow: 0 0 .5em var(--wall), 0 0 .15em var(--wall);
+  }
+  #pause {
+    position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 1.5vh;
+    padding: 0 6vw; text-align: center; background: rgb(8 8 24 / .62);
+  }
+  #pause-big { font-size: clamp(3rem, 15vh, 11rem); font-weight: 700; line-height: 1; }
+  #pause-small { font-size: clamp(1.3rem, 5vh, 3.4rem); text-wrap: balance; }
+
+  /* In a wide window the menu sits on the left, under the sign, and the scene on the right. */
+  @media (min-aspect-ratio: 6/5) {
+    body:not([data-mode="error"]) #panel {
+      inset: 45vh auto auto 6vw; width: 42vw; padding: 0; justify-items: start; text-align: left; gap: 2.6vh;
+    }
+    #message { font-size: clamp(1.2rem, 3.9vh, 2.8rem); }
+    body[data-mode="podium"] #panel { top: 14vh; }
+    body[data-mode="podium"] h1 { font-size: clamp(2.4rem, 9vh, 6rem); font-weight: 700; }
+  }
+  @media (max-aspect-ratio: 6/5) { 
+    #caption { display: none; }
+    #photos:not([hidden]) { position: static; grid-auto-flow: column; }
+    #photos canvas { width: min(24vw, 11vh); }
+    #photos figcaption { font-size: clamp(.75rem, 1.7vh, 1.2rem); }
+    body[data-mode="over"] #message { font-size: clamp(1.1rem, 3.2vh, 2.2rem); }
+    #picker { right: 50%; bottom: 7.5vh; }
+    #panel { bottom: 19vh; }
+    body[data-mode="podium"] #panel { bottom: 2.5vh; gap: 1vh; }
+  }
+  @media (prefers-reduced-motion: reduce) { #call.pop, #photos figure { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+<main id="panel" aria-live="polite">
+  <div id="photos" hidden></div>
+  <h1 id="heading"></h1>
+  <p id="message"></p>
+  <ul id="checks" hidden>
+    <li data-part="head">Head</li>
+    <li data-part="hands">Hands</li>
+    <li data-part="hips">Hips</li>
+  </ul>
+  <ol id="board" hidden></ol>
+  <button id="button" type="button"></button>
+  <button id="party" type="button"></button>
+  <button id="practice" type="button" hidden>Practice the moves first</button>
+  <p id="best" hidden></p>
+  <p id="privacy">Your video never leaves this device. The body tracking sends usage stats to <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google</a>.</p>
+</main>
+<div id="caption" aria-hidden="true"></div>
+<div id="picker"><button id="pick-back" type="button">◀</button><span id="pick-name" aria-live="polite"></span><button id="pick-next" type="button">▶</button><div id="pick-hint"></div></div>
+<div id="call" aria-live="assertive"><div id="call-big"></div><div id="call-small"></div></div>
+<div id="pause" role="status" hidden><div id="pause-big"></div><div id="pause-small"></div></div>
+<button id="sound" type="button" title="Press M to switch the sound on or off">Sound on</button>
+<div id="hold"></div>
+<div id="speed"></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
