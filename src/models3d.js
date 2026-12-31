@@ -14,15 +14,6 @@ export const COLOR = {
 };
 export const ROAD = 2.4; // half the road's width, in metres
 export const BAR_HEIGHT = 1.42; // the lower edge of the bar you duck under
-// Far things are drawn bigger, so you can read them from across a room, and
-// shrink to their true size before they reach you. Only the picture changes: the
-// rules never see this. `z` is where a thing is, in metres, negative up the road.
-export const grown = (z) => Math.min(3.1, 1 + 0.07 * Math.max(0, -z - 3));
-// Lanes are 1.5 m wide, so what blocks one may hardly get wider, only taller.
-export const grownBlock = (z) => [Math.min(1.24, grown(z)), 1 + (grown(z) - 1) * 0.65];
-export const grownCow = (z) => Math.min(1.45, 1 + (grown(z) - 1) * 0.35);
-// Lifts big food so it stays off the road.
-export const liftOf = (size) => (size - 1) * 0.2;
 const UP = new THREE.Vector3(0, 1, 0);
 const FLAT = [Math.PI / 2, 0, 0];
 
@@ -315,16 +306,14 @@ function addShine(model, skin, fades) {
     const { drop, size: grown, beam: lit, flash: spread } = arriving(still ? 9 : age);
     const pulse = still ? 0.5 : 0.5 + 0.5 * Math.sin(now / 170);
     inner.position.y = drop / size;
-    const far = 1 - near; // bigger and brighter far away, so you notice it early
-    inner.scale.setScalar(grown * (1 + far * 0.8));
+    inner.scale.setScalar(grown);
     rays.rotation.z = still ? 0 : now / 1600;
-    rays.scale.setScalar((0.92 + pulse * 0.16) * (1 + far * 0.5));
+    rays.scale.setScalar(0.92 + pulse * 0.16);
     raysSkin.opacity = opacity * (0.75 + pulse * 0.25);
     skin.emissiveIntensity = 0.12 + pulse * 0.22;
     // The beam thins out as it gets close, so it never hides what comes next.
     beam.position.y = BEAM.high / 2 - height / size;
-    beam.scale.set(1 + far * 0.5, 1, 1 + far * 0.5);
-    beamSkin.opacity = opacity * lit * (0.1 + far * 0.85);
+    beamSkin.opacity = opacity * lit * (0.95 - near * 0.85);
     flash.visible = spread > 0 && spread < 1;
     flash.scale.setScalar(1.6 + spread * 7);
     flashSkin.opacity = opacity * (1 - spread);
@@ -355,13 +344,16 @@ for (const s of [-1, 1]) {
 
 export const PIT_LENGTH = 2.4;
 const pitParts = [];
-const pitSignParts = [];
 for (const z of [-PIT_LENGTH / 2, PIT_LENGTH / 2]) {
   for (let i = 0; i < 12; i += 1) pitParts.push([box, i % 2 ? COLOR.white : COLOR.danger, [(i - 5.5) * (ROAD / 6), 0.03, z], [ROAD / 6, 0.07, 0.2]]);
 }
-pitSignParts.push(
-  [rod, COLOR.white, [0, 0.45, 0], [0.05, 0.9, 0.05]], [new RoundedBoxGeometry(0.62, 0.72, 0.1, 2, 0.04), COLOR.danger, [0, 1.1, 0]], [arrowUp, COLOR.white, [0, 1.1, 0.05], 0.42],
-);
+for (const s of [-1, 1]) {
+  pitParts.push(
+    [rod, COLOR.white, [s * (ROAD + 0.2), 0.45, PIT_LENGTH / 2], [0.05, 0.9, 0.05]],
+    [new RoundedBoxGeometry(0.62, 0.72, 0.1, 2, 0.04), COLOR.danger, [s * (ROAD + 0.2), 1.1, PIT_LENGTH / 2]],
+    [arrowUp, COLOR.white, [s * (ROAD + 0.2), 1.1, PIT_LENGTH / 2 + 0.05], 0.42],
+  );
+}
 
 const BLOCK = { wide: 1.36, high: 1.35 };
 const blockParts = [
@@ -398,7 +390,7 @@ COW.body.push(...COW.beads, [rod, '#c9a15a', [0.61, 0.7, 0], [0.05, 0.09, 0.05]]
 
 const baked = {
   cowBody: bake(COW.body), cowHead: bake(COW.head), cowLeg: bake(COW.leg), cowTail: bake(COW.tail),
-  bar: bake(barParts).translate(0, -LOOSE.bar.middle, 0), posts: bake(postParts), pit: bake(pitParts), pitSign: bake(pitSignParts), block: bake(blockParts).translate(0, -LOOSE.block.middle, 0), arrow: bake([[arrowDown, COLOR.white]]),
+  bar: bake(barParts).translate(0, -LOOSE.bar.middle, 0), posts: bake(postParts), pit: bake(pitParts), block: bake(blockParts).translate(0, -LOOSE.block.middle, 0), arrow: bake([[arrowDown, COLOR.white]]),
   ...Object.fromEntries(Object.entries(FOOD).map(([kind, parts]) => [kind, bake(parts)])),
 };
 const JUNK_LOOK = new Set(Object.keys(CRUMBS));
@@ -443,41 +435,32 @@ export function buildThing(kind) {
       const arrow = toy(baked.arrow, skin, null, slab);
       arrow.castShadow = false;
       arrow.position.set(0, 0.96 - LOOSE.block.middle, 0.12);
+      arrow.scale.setScalar(0.46);
       root.add(slab);
       return { slab, arrow };
     });
     // Every arrow points at the nearest free lane.
-    model.fit = (lanes, free, laneWidth, [wide, high]) => {
+    model.fit = (lanes, free, laneWidth) => {
       slabs.forEach(({ slab, arrow }, i) => {
         slab.visible = i < lanes.length;
         if (!slab.visible) return;
-        slab.position.set(lanes[i] * laneWidth, LOOSE.block.middle * high, 0);
-        slab.scale.set(wide, high, 1);
+        slab.position.set(lanes[i] * laneWidth, LOOSE.block.middle, 0);
         slab.rotation.set(0, 0, 0);
         const [to] = [...free].sort((a, b) => Math.abs(a - lanes[i]) - Math.abs(b - lanes[i]));
         arrow.rotation.z = to < lanes[i] ? -Math.PI / 2 : Math.PI / 2;
-        // Lying on its side, the arrow swaps height for width. This keeps its shape.
-        const size = Math.min(0.46 * high, 0.6);
-        arrow.scale.set(size / high, size / wide, 1);
       });
     };
     model.knock = (at, struck, lanes) => {
       const { slab } = slabs[Math.max(0, lanes.indexOf(struck))];
-      slab.position.y = at.y + LOOSE.block.middle * (slab.scale.y - 1);
+      slab.position.y = at.y;
       slab.position.z = at.z;
       slab.rotation.set(at.pitch, at.yaw, at.roll);
     };
   } else if (kind === 'bar') {
     const board = new THREE.Group();
     toy(baked.bar, skin, ink, board);
-    const posts = toy(baked.posts, skin, ink, root);
+    toy(baked.posts, skin, ink, root);
     root.add(board);
-    // It grows upwards: the edge you duck under stays where it is.
-    model.grow = (size) => {
-      board.scale.y = size;
-      board.position.y += LOOSE.bar.half * (size - 1);
-      posts.scale.y = (BAR_HEIGHT + LOOSE.bar.half * 2 * size) / (BAR_HEIGHT + LOOSE.bar.half * 2);
-    };
     model.knock = (at) => {
       board.position.set(0, at.y, at.z);
       board.rotation.set(at.pitch, at.yaw, at.roll);
@@ -505,30 +488,13 @@ export function buildThing(kind) {
       tail.rotation.set(Math.sin(now / 260) * 0.35, 0, -0.22);
     };
   } else if (kind === 'pit') {
-    const ground = new THREE.Group();
-    toy(baked.pit, skin, ink, ground);
-    const signs = [-1, 1].map((s) => {
-      const post = new THREE.Group();
-      toy(baked.pitSign, skin, ink, post);
-      post.userData.side = s;
-      root.add(post);
-      return post;
-    });
-    root.add(ground);
-    model.grow = (size) => {
-      ground.scale.z = 1 + (size - 1) * 0.6;
-      const tall = Math.min(1.9, size); // no taller, or they'd reach the sign at the top of the screen
-      for (const post of signs) {
-        post.scale.setScalar(tall);
-        post.position.set(post.userData.side * (ROAD + 0.2 + 0.31 * (tall - 1)), 0, PIT_LENGTH / 2);
-      }
-    };
+    toy(baked.pit, skin, ink, root);
     const dark = new THREE.MeshBasicMaterial({ map: paintPit(), transparent: true, fog: false });
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(ROAD * 2, PIT_LENGTH), dark);
     hole.rotation.x = -Math.PI / 2;
     hole.position.y = 0.016;
     fades.push([dark, 1]);
-    ground.add(hole);
+    root.add(hole);
   } else {
     const junk = JUNK_LOOK.has(kind);
     model.spinner = new THREE.Group();

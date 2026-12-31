@@ -4,7 +4,7 @@ import {
 import { characterOf } from './characters.js';
 import { createHud } from './hud.js';
 import {
-  BAR_HEIGHT, COLOR, PIT_LENGTH, ROAD, arriving, grown, grownBlock, grownCow, liftOf, paintRays,
+  BAR_HEIGHT, COLOR, PIT_LENGTH, ROAD, arriving, paintRays,
 } from './models3d.js';
 import { LANE_WIDTH } from './moves.js';
 import { STEPS, poseOnPodium } from './podium.js';
@@ -159,56 +159,46 @@ export function createRenderer(canvas, hudCanvas) {
     if (z > (thing.state === 'hit' ? 2.2 : 1.2) || z < -FAR) return;
     if (thing.state === 'smashed') return;
     const hit = thing.touchedAt !== undefined;
-    const far = grown(z);
     const push = (kind) => knocked(kind, stumble.push(thing), hit ? game.time - thing.touchedAt : null);
     if (thing.kind === 'pit') {
-      const half = (PIT_LENGTH / 2) * (1 + (far - 1) * 0.6);
-      flat(-ROAD, ROAD, z + half + 0.12, z - half - 0.12, COLOR.danger);
-      flat(-ROAD, ROAD, z + half, z - half, '#0a0610');
-      const tall = Math.min(1.9, far);
+      flat(-ROAD, ROAD, z + PIT_LENGTH / 2 + 0.12, z - PIT_LENGTH / 2 - 0.12, COLOR.danger);
+      flat(-ROAD, ROAD, z + PIT_LENGTH / 2, z - PIT_LENGTH / 2, '#0a0610');
       for (const s of [-1, 1]) {
-        const x = s * (ROAD + 0.2 + 0.32 * (tall - 1));
-        upright(x - 0.32 * tall, x + 0.32 * tall, 0.7 * tall, 1.4 * tall, z, COLOR.danger);
-        words('↑', x, 1.05 * tall, z, 0.6 * tall);
+        upright(s * (ROAD + 0.2) - 0.32, s * (ROAD + 0.2) + 0.32, 0.7, 1.4, z, COLOR.danger);
+        words('↑', s * (ROAD + 0.2), 1.05, z, 0.6);
       }
     } else if (thing.kind === 'bar') {
-      for (const s of [-1, 1]) upright(s * ROAD - 0.06, s * ROAD + 0.06, 0, BAR_HEIGHT + 0.7 * far, z, COLOR.white);
+      for (const s of [-1, 1]) upright(s * ROAD - 0.06, s * ROAD + 0.06, 0, BAR_HEIGHT + 0.7, z, COLOR.white);
       const at = push('bar');
-      board(-ROAD, ROAD, z, at, -LOOSE.bar.half, LOOSE.bar.half * (2 * far - 1), COLOR.danger);
-      if (!hit) for (const x of [-1.5, 0, 1.5]) words('↓', x, BAR_HEIGHT + 0.36 * far, z, 0.6 * far);
+      board(-ROAD, ROAD, z, at, -LOOSE.bar.half, LOOSE.bar.half, COLOR.danger);
+      if (!hit) for (const x of [-1.5, 0, 1.5]) words('↓', x, BAR_HEIGHT + 0.36, z, 0.6);
     } else if (thing.kind === 'cow') {
       const skip = skipped(hit ? game.time - thing.touchedAt : null, thing.side);
       const step = thing.walking ? Math.abs(Math.sin(thing.steps * 5)) * 0.05 : 0;
-      const size = grownCow(z);
-      const [x, y, metre] = spot(thing.x + skip.x, 0.72 * size + skip.y + step, z + skip.z);
-      const wide = metre * 2.1 * size;
+      const [x, y, metre] = spot(thing.x + skip.x, 0.72 + skip.y + step, z + skip.z);
+      const wide = metre * 2.1;
       ctx.save();
       ctx.translate(x, y);
       if (thing.side < 0) ctx.scale(-1, 1); // the picture faces left
       ctx.drawImage(stamp('🐄'), -wide / 2, -wide / 2, wide, wide);
       ctx.restore();
     } else if (thing.kind === 'block') {
-      const [wide, high] = grownBlock(z);
-      const half = 0.68 * wide;
       for (const lane of thing.lanes) {
         const x = laneX(lane);
         const [to] = [...thing.free].sort((a, b) => Math.abs(a - lane) - Math.abs(b - lane));
         const struck = lane === thing.struck;
         const at = struck ? push('block') : knocked('block', 0, null);
-        const up = (y) => (y + 0.62) * high - 0.62; // it grows from the ground
-        board(x - half, x + half, z, at, -0.62, up(0.63), COLOR.danger);
-        board(x - half, x + half, z, at, up(-0.42), up(-0.27), COLOR.white);
-        if (!(hit && struck)) words(to < lane ? '←' : '→', x, 0.92 * high, z, Math.min(1.05, 0.8 * high));
+        board(x - 0.68, x + 0.68, z, at, -0.62, 0.63, COLOR.danger);
+        board(x - 0.68, x + 0.68, z, at, -0.42, -0.27, COLOR.white);
+        if (!(hit && struck)) words(to < lane ? '←' : '→', x, 0.92, z, 0.8);
       }
     } else if (thing.state === 'coming') {
       const junk = isJunk(thing);
       const near = junk ? Math.min(-0.35, z) : z;
       const gold = thing.kind === 'gold';
       const { drop, size, beam } = gold ? arriving(game.time - thing.born) : { drop: 0, size: 1, beam: 0 };
-      const away = gold ? Math.min(1, Math.max(0, (-near - 5) / 25)) : 0;
-      const big = gold ? 1.5 * size * (1 + away * 0.8) : far;
-      const high = thing.y + (gold ? drop : liftOf(far));
-      const [x, y, metre] = spot(thing.x, high, near);
+      const big = gold ? 1.5 * size : 1;
+      const [x, y, metre] = spot(thing.x, thing.y + drop, near);
       if (gold) {
         const [, floor] = spot(thing.x, 0, near);
         const light = ctx.createLinearGradient(0, floor - metre * 7, 0, floor);
@@ -216,7 +206,7 @@ export function createRenderer(canvas, hudCanvas) {
         light.addColorStop(1, `rgba(255,240,180,${0.6 * beam * Math.min(1, Math.max(0.15, -near / 14))})`);
         ctx.fillStyle = light;
         ctx.fillRect(x - metre * 0.6, floor - metre * 7, metre * 1.2, metre * 7);
-        const wide = metre * 2.9 * size * (1 + away * 1.4);
+        const wide = metre * 2.9 * size;
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(game.time * 0.6);
@@ -226,14 +216,14 @@ export function createRenderer(canvas, hudCanvas) {
       ctx.beginPath();
       if (junk) {
         for (let i = 0; i < 24; i += 1) {
-          const [a, r] = [(i / 24) * Math.PI * 2, metre * big * (i % 2 ? 0.31 : 0.42)];
+          const [a, r] = [(i / 24) * Math.PI * 2, metre * (i % 2 ? 0.31 : 0.42)];
           ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
         }
         ctx.closePath();
       } else ctx.arc(x, y, metre * 0.36 * big, 0, Math.PI * 2);
       ctx.fillStyle = junk ? (canPunch(game, thing) ? COLOR.white : COLOR.smash) : COLOR.take;
       ctx.fill();
-      words(PICTURES[thing.kind], thing.x, high, near, 0.42 * big);
+      words(PICTURES[thing.kind], thing.x, thing.y + drop, near, 0.42 * big);
     } else if (thing.state === 'eaten') {
       words(PICTURES[thing.kind], player.x, player.p.head.y, -0.3, 0.3);
     }
